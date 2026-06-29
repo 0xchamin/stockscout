@@ -389,8 +389,10 @@ def generate_html_report(
         'class="chart-container">',
         1,
     )
-    # Ensure Plotly.js is included
-    plotly_js = pio.get_plotlyjs()
+    # Ensure Plotly.js is included 
+    from plotly.offline import get_plotlyjs
+    plotly_js = get_plotlyjs()
+
     html = html.replace("</head>", f"<script>{plotly_js}</script></head>")
 
     # Write to file

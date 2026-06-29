@@ -49,7 +49,7 @@ CURATED_UNIVERSE: list[tuple[str, str, SupplyChainLayer, SupplyChainLayer | None
     ("SNPS",   "Synopsys Inc",                 SupplyChainLayer.CONNECTIVITY,   SupplyChainLayer.CHIPS,            CompanyTier.TIER_1),
     ("CDNS",   "Cadence Design Systems",       SupplyChainLayer.CONNECTIVITY,   SupplyChainLayer.CHIPS,            CompanyTier.TIER_1),
     ("KEYS",   "Keysight Technologies",        SupplyChainLayer.CONNECTIVITY,   None,                              CompanyTier.TIER_2),
-    ("NPTN",   "NeoPhotonics",                 SupplyChainLayer.CONNECTIVITY,   None,                              CompanyTier.TIER_3),
+   
 
     # ── Power & Energy (15) ──
     ("VST",    "Vistra Corp",                  SupplyChainLayer.POWER,          None,                              CompanyTier.TIER_1),
@@ -79,7 +79,7 @@ CURATED_UNIVERSE: list[tuple[str, str, SupplyChainLayer, SupplyChainLayer | None
     ("FLUX",   "Flux Power Holdings",          SupplyChainLayer.COOLING,        None,                              CompanyTier.TIER_3),
 
     # ── Physical Infrastructure (10) ──
-    ("SCHN",   "Schnitzer Steel",              SupplyChainLayer.INFRASTRUCTURE, None,                              CompanyTier.TIER_2),
+   
     ("AYI",    "Acuity Brands",                SupplyChainLayer.INFRASTRUCTURE, None,                              CompanyTier.TIER_2),
     ("PWR",    "Quanta Services",              SupplyChainLayer.INFRASTRUCTURE, None,                              CompanyTier.TIER_1),
     ("MTZ",    "MasTec Inc",                   SupplyChainLayer.INFRASTRUCTURE, None,                              CompanyTier.TIER_1),
@@ -107,7 +107,7 @@ CURATED_UNIVERSE: list[tuple[str, str, SupplyChainLayer, SupplyChainLayer | None
     ("FTNT",   "Fortinet Inc",                 SupplyChainLayer.SOFTWARE,       None,                              CompanyTier.TIER_1),
     ("CYBR",   "CyberArk Software",            SupplyChainLayer.SOFTWARE,       None,                              CompanyTier.TIER_2),
     ("GTLB",   "GitLab Inc",                   SupplyChainLayer.SOFTWARE,       None,                              CompanyTier.TIER_2),
-    ("CFLT",   "Confluent Inc",                SupplyChainLayer.SOFTWARE,       None,                              CompanyTier.TIER_2),
+  
     ("TENB",   "Tenable Holdings",             SupplyChainLayer.SOFTWARE,       None,                              CompanyTier.TIER_2),
     ("RPD",    "Rapid7 Inc",                   SupplyChainLayer.SOFTWARE,       None,                              CompanyTier.TIER_2),
     ("NTNX",   "Nutanix Inc",                  SupplyChainLayer.SOFTWARE,       None,                              CompanyTier.TIER_2),
@@ -118,9 +118,9 @@ CURATED_UNIVERSE: list[tuple[str, str, SupplyChainLayer, SupplyChainLayer | None
     ("BBAI",   "BigBear.ai Holdings",          SupplyChainLayer.INFERENCE,      None,                              CompanyTier.TIER_3),
     ("APLD",   "Applied Digital",              SupplyChainLayer.INFERENCE,      SupplyChainLayer.INFRASTRUCTURE,   CompanyTier.TIER_3),
     ("IONQ",   "IonQ Inc",                     SupplyChainLayer.INFERENCE,      None,                              CompanyTier.TIER_3),
-    ("RZNM",   "Rigetti Computing",            SupplyChainLayer.INFERENCE,      None,                              CompanyTier.TIER_3),
+    
     ("SEMR",   "Semrush Holdings",             SupplyChainLayer.INFERENCE,      None,                              CompanyTier.TIER_3),
     ("QS",     "QuantumScape",                 SupplyChainLayer.INFERENCE,      None,                              CompanyTier.TIER_3),
-    ("OLO",    "Olo Inc",                      SupplyChainLayer.INFERENCE,      None,                              CompanyTier.TIER_3),
+   
     ("PRCT",   "PROCEPT BioRobotics",          SupplyChainLayer.INFERENCE,      None,                              CompanyTier.TIER_3),
 ]

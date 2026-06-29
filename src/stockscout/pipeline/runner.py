@@ -29,6 +29,7 @@ from stockscout.core.models import (
     CompanyProfile,
     CompanyTier,
     CompositeScore,
+    CredibilityProfile,
     SupplyChainLayer,
 )
 from stockscout.core.screening import filter_candidates, get_tier_1_companies
@@ -49,6 +50,13 @@ from stockscout.integrity.reconciliation import reconcile_company_financials
 from stockscout.pipeline.idempotency import generate_run_id
 from stockscout.config.settings import get_settings
 from stockscout.data.edgar import _headers as edgar_headers
+
+from stockscout.credibility.institutional import fetch_13f_holders
+from stockscout.credibility.insider import fetch_insider_trades
+from stockscout.credibility.multiplier import build_credibility_profile
+from stockscout.integrity.macro_health import assess_thesis_health, save_assessment, HYPERSCALERS
+from stockscout.db.queries import insert_macro_health
+
 
 console = Console()
 
@@ -121,6 +129,28 @@ async def _fetch_edgar(
     async with EDGAR_SEM:
         return await get_latest_revenue(ticker, client=client)
 
+async def _fetch_credibility(
+    ticker: str,
+    client: httpx.AsyncClient,
+    conn: sqlite3.Connection,
+) -> CredibilityProfile | None:
+    """Fetch 13F holders and Form 4 trades, build credibility profile."""
+    try:
+        holders, trades = await asyncio.gather(
+            fetch_13f_holders(ticker, client=client, conn=conn),
+            fetch_insider_trades(ticker, client=client),
+            return_exceptions=True,
+        )
+        if isinstance(holders, Exception):
+            holders = []
+        if isinstance(trades, Exception):
+            trades = []
+        if not holders and not trades:
+            return None
+        return build_credibility_profile(ticker, holders, trades)
+    except Exception:
+        return None
+
 
 async def _fetch_all(
     universe: list[tuple],
@@ -142,17 +172,17 @@ async def _fetch_all(
 def _build_profile(data: CompanyData) -> CompanyProfile:
     """Build a CompanyProfile from fetched data."""
     yf = data.yf_data
-    market_cap = yf.market_cap_usd if yf else 0
+    market_cap = yf.market_cap_usd if yf and yf.market_cap_usd else 0
     revenue = data.edgar_revenue or (yf.revenue_ttm_usd if yf else 0)
     revenue_growth = yf.revenue_growth_yoy_pct if yf and yf.revenue_growth_yoy_pct else 0.0
 
     # Auto-adjust tier based on actual market cap
-    if market_cap >= 15e9:
+    if market_cap and market_cap >= 15e9:
         tier = CompanyTier.TIER_1
-    elif market_cap >= 1e9:
+    elif market_cap and market_cap >= 1e9:
         tier = CompanyTier.TIER_2
     else:
-        tier = CompanyTier.TIER_3
+        tier = data.tier  # Fall back to curated tier
 
     return CompanyProfile(
         ticker=data.ticker,
@@ -205,19 +235,21 @@ def _persist_fetch_results(
 def _score_candidates(
     profiles: list[CompanyProfile],
     watchlist: list[str],
+    credibility_map: dict[str, CredibilityProfile] | None = None,
 ) -> list[CompositeScore]:
     """Phase 4: Score all Tier 2 candidates + watchlist overrides."""
     scores: list[CompositeScore] = []
 
     for profile in profiles:
-        # Only score Tier 2, or watchlist companies regardless of tier
         if profile.tier != CompanyTier.TIER_2 and profile.ticker not in watchlist:
             continue
 
-        score = score_company(profile=profile)
+        credibility = credibility_map.get(profile.ticker) if credibility_map else None
+        score = score_company(profile=profile, credibility=credibility)
         scores.append(score)
 
     return scores
+
 
 
 async def run_pipeline(
@@ -279,13 +311,45 @@ async def run_pipeline(
     console.print("\n[bold]Phase 3: NLP Analysis[/]")
     console.print("  [dim]Skipped — LLM analysis available in v0.2[/]")
 
+    # ── Phase 3.5: Credibility Fetch (parallel for Tier 2) ────────────
+    console.print("\n[bold]Phase 3.5: Credibility Fetch[/]")
+    tier2_tickers = [p.ticker for p in profiles if p.tier == CompanyTier.TIER_2]
+    credibility_map: dict[str, CredibilityProfile] = {}
+
+    if tier2_tickers:
+        async with httpx.AsyncClient(timeout=30, headers=edgar_headers()) as cred_client:
+            cred_sem = asyncio.Semaphore(5)
+            async def _wrapped_cred(ticker: str):
+                async with cred_sem:
+                    return ticker, await _fetch_credibility(ticker, cred_client, conn)
+            cred_results = await asyncio.gather(
+                *[_wrapped_cred(t) for t in tier2_tickers],
+                return_exceptions=True,
+            )
+            for r in cred_results:
+                if isinstance(r, tuple) and r[1] is not None:
+                    credibility_map[r[0]] = r[1]
+        console.print(f"  Credibility profiles: {len(credibility_map)}/{len(tier2_tickers)}")
+
     # ── Phase 4: Scoring ───────────────────────────────────────────────
     console.print("\n[bold]Phase 4: Scoring[/]")
-    scores = _score_candidates(profiles, watchlist)
+    scores = _score_candidates(profiles, watchlist, credibility_map=credibility_map)
     scored_count = len(scores)
     high_score = [s for s in scores if s.final_score >= 50]
     console.print(f"  Scored: {scored_count} companies")
     console.print(f"  High-score (≥50): {len(high_score)}")
+
+    # ── Phase 4.5: Macro Thesis Health ────────────────────────────────
+    console.print("\n[bold]Phase 4.5: Macro Thesis Health[/]")
+    macro = assess_thesis_health(
+        current_capex={t: 0 for t in HYPERSCALERS},  # Placeholder — v0.2 NLP extracts from filings
+    )
+    save_assessment(conn, macro)
+    console.print(f"  Status: {macro.thesis_status}")
+    if macro.circuit_breaker_triggered:
+        console.print("  [bold red]⚠ CIRCUIT BREAKER ACTIVE[/]")
+
+    
 
     # ── Phase 5: Discovery (placeholder — v0.3) ────────────────────────
     console.print("\n[bold]Phase 5: Discovery[/]")

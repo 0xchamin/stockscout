@@ -131,3 +131,4 @@ async def fetch_earnings_dates(
             return None
 
     return await asyncio.to_thread(_fetch)
+    
