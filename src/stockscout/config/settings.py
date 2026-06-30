@@ -33,6 +33,7 @@ class StockScoutSettings(BaseSettings):
         env_file=str(PROJECT_ROOT / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
+
     )
 
     # Data source keys
@@ -48,6 +49,8 @@ class StockScoutSettings(BaseSettings):
     db_path: str = str(CONFIG_DIR / "stockscout.db")
 
     # LLM
+    llm_model: str = ""
+    llm_provider: str = ""
     llm: LLMSettings = LLMSettings()
 
 
@@ -81,6 +84,12 @@ def load_settings() -> StockScoutSettings:
     }
 
     settings = StockScoutSettings()
+
+    if settings.llm_model:
+        settings.llm.model = settings.llm_model
+    if settings.llm_provider:
+        settings.llm.provider = settings.llm_provider
+
 
     # Override with TOML values where present
     if "fmp_api_key" in flat:

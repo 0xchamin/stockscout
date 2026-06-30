@@ -57,6 +57,14 @@ from stockscout.credibility.multiplier import build_credibility_profile
 from stockscout.integrity.macro_health import assess_thesis_health, save_assessment, HYPERSCALERS
 from stockscout.db.queries import insert_macro_health
 
+from stockscout.analysis.transcript import (
+    analyze_transcripts_batch,
+    get_mention_score,
+    get_bottleneck_score,
+    CostTracker,
+)
+from stockscout.data.edgar import get_filings, fetch_filing_text
+
 
 console = Console()
 
@@ -128,6 +136,33 @@ async def _fetch_edgar(
     """Fetch EDGAR revenue with semaphore."""
     async with EDGAR_SEM:
         return await get_latest_revenue(ticker, client=client)
+
+async def _fetch_tier1_10q_filings(
+    tier1_tickers: list[str],
+    client: httpx.AsyncClient,
+    limit_per_company: int = 1,
+) -> list[tuple[str, str, str]]:
+    """Fetch recent 10-Q filings for Tier 1 companies.
+
+    10-Q MD&A sections contain supply chain discussion, customer mentions,
+    and growth drivers — the raw material for Signal 2 & 4 extraction.
+
+    Returns list of (ticker, filing_text, source_document).
+    """
+    filings_data: list[tuple[str, str, str]] = []
+
+    for ticker in tier1_tickers:
+        try:
+            filings = await get_filings(ticker, "10-Q", limit=limit_per_company, client=client)
+            for filing in filings:
+                text = await fetch_filing_text(filing, client=client)
+                if text and len(text) > 500:
+                    filings_data.append((ticker, text, filing.accession_number))
+        except Exception:
+            pass
+
+    return filings_data
+
 
 async def _fetch_credibility(
     ticker: str,
@@ -235,7 +270,8 @@ def _persist_fetch_results(
 def _score_candidates(
     profiles: list[CompanyProfile],
     watchlist: list[str],
-    credibility_map: dict[str, CredibilityProfile] | None = None,
+    credibility_map: dict | None = None,
+    signals_by_ticker: dict | None = None,
 ) -> list[CompositeScore]:
     """Phase 4: Score all Tier 2 candidates + watchlist overrides."""
     scores: list[CompositeScore] = []
@@ -245,10 +281,42 @@ def _score_candidates(
             continue
 
         credibility = credibility_map.get(profile.ticker) if credibility_map else None
-        score = score_company(profile=profile, credibility=credibility)
+        ticker_signals = signals_by_ticker.get(profile.ticker, []) if signals_by_ticker else []
+
+        mention_score = get_mention_score(ticker_signals)
+        bottleneck_score = get_bottleneck_score(ticker_signals)
+
+        
+
+        # score = score_company(
+        #     profile=profile,
+        #     credibility=credibility,
+        #     hyperscaler_mention_score=mention_score,
+        #     bottleneck_keyword_hits=[s.source_excerpt for s in ticker_signals if s.signal_type == SignalType.BOTTLENECK_DETECTED] or None,
+        # )
+
+        from stockscout.core.models import SignalType
+
+        bottleneck_hits = [
+            s.source_excerpt for s in ticker_signals
+            if s.signal_type == SignalType.BOTTLENECK_DETECTED
+        ] or None
+
+        print(f"  [{profile.ticker}] tier={profile.tier} mention={mention_score} bottleneck={bottleneck_score} hits={bottleneck_hits is not None} signals={len(ticker_signals)}")
+
+
+        score = score_company(
+            profile=profile,
+            credibility=credibility,
+            hyperscaler_mention_score=mention_score,
+            bottleneck_keyword_hits=bottleneck_hits,
+        )
+
+
         scores.append(score)
 
     return scores
+
 
 
 
@@ -307,9 +375,53 @@ async def run_pipeline(
     console.print(f"  Tier 1 (monitored): {len(tier1)}")
     console.print(f"  Tier 2 candidates: {len(candidates)}")
 
-    # ── Phase 3: NLP Analysis (placeholder — v0.2) ─────────────────────
+    # ── Phase 3: NLP Analysis ──────────────────────────────────────────
     console.print("\n[bold]Phase 3: NLP Analysis[/]")
-    console.print("  [dim]Skipped — LLM analysis available in v0.2[/]")
+
+    tier1_tickers = [p.ticker for p in tier1]
+    nlp_signals: list = []
+    cost_tracker = CostTracker()
+
+    async with httpx.AsyncClient(timeout=60, headers=edgar_headers()) as nlp_client:
+        
+        all_tickers = tier1_tickers + [p.ticker for p in profiles if p.tier == CompanyTier.TIER_2]
+        transcripts = await _fetch_tier1_10q_filings(all_tickers, nlp_client)
+
+        console.print(f"  Transcripts fetched: {len(transcripts)}")
+
+        if transcripts:
+            nlp_signals = await analyze_transcripts_batch(transcripts, cost_tracker)
+            console.print(f"  Signals extracted: {len(nlp_signals)}")
+            console.print(f"  LLM cost: ${cost_tracker.total:.4f} ({cost_tracker.calls} calls)")
+
+            # Persist signals
+            from stockscout.pipeline.idempotency import upsert_signal as _upsert_sig
+            for sig in nlp_signals:
+                _upsert_sig(
+                    conn,
+                    signal_id=None,
+                    signal_type=sig.signal_type.value,
+                    ticker=sig.ticker,
+                    source_document=sig.source_document,
+                    source_excerpt=sig.source_excerpt,
+                    confidence=sig.confidence,
+                    metadata=sig.metadata, 
+                    prompt_version=sig.metadata.get("prompt_version"),
+
+                )
+        else:
+            console.print("  [dim]No transcripts available to analyze.[/]")
+
+    # Build signal lookup by ticker for scoring
+    signals_by_ticker: dict[str, list] = {}
+    for sig in nlp_signals:
+        signals_by_ticker.setdefault(sig.ticker, []).append(sig)
+
+    for ticker, sigs in signals_by_ticker.items():
+        print(f"  Signal map: {ticker} → {len(sigs)} signals")
+
+    
+
 
     # ── Phase 3.5: Credibility Fetch (parallel for Tier 2) ────────────
     console.print("\n[bold]Phase 3.5: Credibility Fetch[/]")
@@ -333,7 +445,12 @@ async def run_pipeline(
 
     # ── Phase 4: Scoring ───────────────────────────────────────────────
     console.print("\n[bold]Phase 4: Scoring[/]")
-    scores = _score_candidates(profiles, watchlist, credibility_map=credibility_map)
+    scores = _score_candidates(
+        profiles, watchlist,
+        credibility_map=credibility_map,
+        signals_by_ticker=signals_by_ticker,
+    )
+
     scored_count = len(scores)
     high_score = [s for s in scores if s.final_score >= 50]
     console.print(f"  Scored: {scored_count} companies")

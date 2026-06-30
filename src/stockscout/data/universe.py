@@ -105,7 +105,7 @@ CURATED_UNIVERSE: list[tuple[str, str, SupplyChainLayer, SupplyChainLayer | None
     ("ZS",     "Zscaler Inc",                  SupplyChainLayer.SOFTWARE,       None,                              CompanyTier.TIER_1),
     ("PANW",   "Palo Alto Networks",           SupplyChainLayer.SOFTWARE,       None,                              CompanyTier.TIER_1),
     ("FTNT",   "Fortinet Inc",                 SupplyChainLayer.SOFTWARE,       None,                              CompanyTier.TIER_1),
-    ("CYBR",   "CyberArk Software",            SupplyChainLayer.SOFTWARE,       None,                              CompanyTier.TIER_2),
+    
     ("GTLB",   "GitLab Inc",                   SupplyChainLayer.SOFTWARE,       None,                              CompanyTier.TIER_2),
   
     ("TENB",   "Tenable Holdings",             SupplyChainLayer.SOFTWARE,       None,                              CompanyTier.TIER_2),
